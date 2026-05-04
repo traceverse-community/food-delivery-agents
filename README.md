@@ -1,90 +1,136 @@
 # Food Delivery Agents
 
-> **Reference agents, eval suite, and a working MCP server for the food / grocery / dineout surfaces — open source, fully traced, leaderboard-ready.**
+> **The binding repo for the [TraceVerse Community](https://huggingface.co/traceverse-community) food / grocery / dineout agent stack.** Reference agents, eval runners, framework patterns, and the docs that tie everything together. The runnable artifacts live on the Hub.
 
-Build an LLM agent that orders food, fills a grocery cart, or books a table. Get observability and a public eval rank as a free side effect.
-
----
-
-## The triplet
-
-This is one of three repositories that ship together. They are independent — use whichever you need.
-
-| What | Where | What it gives you |
-|---|---|---|
-| **Reference agents + docs** *(this repo)* | [`traceverse-community/food-delivery-agents`](https://github.com/traceverse-community/food-delivery-agents) | Reference agents wired with [`genai-otel-instrument`](https://github.com/Mandark-droid/genai_otel_instrument), architecture docs, observability primer, leaderboard CI. |
-| **Working MCP server** | [`traceverse-community/food-delivery-mcp`](https://huggingface.co/spaces/traceverse-community/food-delivery-mcp) | A live Gradio-hosted MCP server covering food / grocery / dineout surfaces with synthetic-but-realistic data. Use it now, no API key needed. |
-| **Eval suite** | [`traceverse-community/food-delivery-evals`](https://huggingface.co/datasets/traceverse-community/food-delivery-evals) | A SmolTrace-compatible task dataset — single-step, multi-step, and adversarial tasks across all three surfaces. |
+If you're building an LLM agent that orders food, fills a grocery cart, or books a table — this is the place to start. Trace it with `genai-otel-instrument`, evaluate it on three SmolTrace datasets, run it against three live MCP servers, no API keys required.
 
 ---
 
-## 30-second quick start
+## The stack at a glance
+
+```
+                    ┌──────────────────────────────────┐
+                    │  THIS REPO (binding / glue)       │
+                    │  examples/  docs/  workflow/      │
+                    └──────────────────────────────────┘
+                              │  uses
+            ┌─────────────────┼─────────────────┐
+            ▼                 ▼                 ▼
+ ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐
+ │ MCP servers (HF) │ │ Eval datasets HF │ │ OSS libraries    │
+ │ • food-delivery  │ │ • food-delivery  │ │ • genai-otel-    │
+ │ • instamart      │ │ • instamart      │ │   instrument     │
+ │ • dineout        │ │ • dineout        │ │ • SmolTrace      │
+ │ 18 tools total   │ │ 215 tasks total  │ │ • TraceMind      │
+ └──────────────────┘ └──────────────────┘ └──────────────────┘
+```
+
+| Surface | MCP server (Space) | Eval suite (Dataset) | Tools |
+|---|---|---|---|
+| Food delivery | [`food-delivery-mcp`](https://huggingface.co/spaces/traceverse-community/food-delivery-mcp) | [`food-delivery-evals`](https://huggingface.co/datasets/traceverse-community/food-delivery-evals) (111 tasks) | 7 |
+| Grocery / Instamart | [`instamart-mcp`](https://huggingface.co/spaces/traceverse-community/instamart-mcp) | [`instamart-evals`](https://huggingface.co/datasets/traceverse-community/instamart-evals) (59 tasks) | 6 |
+| Dineout / Reservations | [`dineout-mcp`](https://huggingface.co/spaces/traceverse-community/dineout-mcp) | [`dineout-evals`](https://huggingface.co/datasets/traceverse-community/dineout-evals) (45 tasks) | 5 |
+
+**Plus 18 mirrored SmolTrace datasets** (travel, ecommerce, healthcare, finance, customer-support, real-estate, education, food-delivery, social-media, recruitment, smart-home, legal, food-delivery-v2, apm, aiops, devops, secops, mlops) under [`traceverse-community`](https://huggingface.co/traceverse-community/datasets) for cross-domain evaluation.
+
+---
+
+## Quick start (60 seconds)
 
 ```bash
 git clone https://github.com/traceverse-community/food-delivery-agents
 cd food-delivery-agents/examples
 pip install -r requirements.txt
 
-# Point at the public MCP server hosted on HF — no local server needed.
-export MCP_FOOD_URL="https://traceverse-community-food-delivery-mcp.hf.space/gradio_api"
 python 01_zero_to_traced.py
 ```
 
-Every LLM call and tool call is now traced. Open the [public TraceMind viewer](https://huggingface.co/spaces/MCP-1st-Birthday/TraceMind) and paste your trace ID.
+That's it. The script calls the public food-delivery MCP server, every LLM and tool call is traced, you can paste the trace ID into [TraceMind](https://huggingface.co/spaces/MCP-1st-Birthday/TraceMind) to inspect.
 
-To evaluate your agent against the dataset:
+---
+
+## How to ...
+
+### 1. Connect an agent to an MCP server
+
+Three MCP endpoints, all live, no auth:
+
+```
+https://traceverse-community-food-delivery-mcp.hf.space/gradio_api/mcp/sse
+https://traceverse-community-instamart-mcp.hf.space/gradio_api/mcp/sse
+https://traceverse-community-dineout-mcp.hf.space/gradio_api/mcp/sse
+```
+
+Each Space has an `agents.md` at its root with the full tool surface, example client code (vanilla MCP, smolagents, LangGraph + langchain-mcp-adapters), seeded test data, and gotchas. Read those first.
+
+### 2. Trace your agent (1 line of code)
+
+```python
+from genai_otel_instrument import instrument
+
+instrument(
+    service_name="my-agent",
+    otlp_endpoint="http://localhost:4318",  # or point at your TraceMind endpoint
+    redact_pii=True,                         # default
+)
+```
+
+Works with any framework that calls an LLM API — LangGraph, CrewAI, OpenAI Agents SDK, smolagents, vanilla `openai`, `anthropic`. See [docs/observability-101.md](./docs/observability-101.md) for what traces look like and what to look for first.
+
+### 3. Run an evaluation
 
 ```bash
 pip install smoltrace
+
+# any of the three eval suites
 python -m smoltrace eval \
     --agent ./examples/01_zero_to_traced.py \
     --dataset traceverse-community/food-delivery-evals
 ```
 
----
+Get a numerical score on success rate, cost, latency, and tool-call count. See [docs/architecture.md](./docs/architecture.md) for how the eval harness composes with the MCP servers and trace pipeline.
 
-## When you graduate to a real provider
+### 4. Submit to the public leaderboard
 
-```bash
-# Replace the public MCP URL with your prod endpoint. Nothing else changes.
-export MCP_FOOD_URL="https://api.your-provider.example/food"
-export MCP_FOOD_API_KEY="..."
-python 01_zero_to_traced.py
-```
-
-We aim for payload shape parity between the public MCP server and real food-delivery providers. When divergences are confirmed, the diff is tracked in [`docs/swiggy-mapping.md`](./docs/swiggy-mapping.md).
+Open a PR adding your agent under `examples/community/<your-handle>/`. The [GitHub Action workflow](./.github/workflows/leaderboard.yml) runs the eval against [`food-delivery-evals`](https://huggingface.co/datasets/traceverse-community/food-delivery-evals) and posts your rank as a PR comment.
 
 ---
 
-## What's in this repo
+## Agent patterns
 
-```
-food-delivery-agents/
-├── examples/                  # reference agents you can run today
-│   ├── 01_zero_to_traced.py   # minimal traced agent
-│   ├── community/             # PR submissions land here
-│   └── README.md
-├── docs/
-│   ├── architecture.md        # how the triplet composes
-│   ├── observability-101.md   # traces and OTel for newcomers
-│   ├── pii-and-safety.md      # default redaction rules
-│   ├── swiggy-mapping.md      # divergence tracker for real provider specs
-│   └── enterprise.md          # production-grade companion
-└── .github/
-    └── workflows/leaderboard.yml   # automated PR-driven leaderboard submission
-```
+The [`examples/`](./examples/) directory ships with reference patterns. Each is a single-file example you can read in 5 minutes:
 
-The MCP server source and the eval task data live on the Hub (Space and Dataset, respectively) — they are the canonical homes for those artifacts. To edit them, `hf clone` the relevant repo, change, push.
+| File | Pattern | Framework |
+|---|---|---|
+| [`01_zero_to_traced.py`](./examples/01_zero_to_traced.py) | Bare-minimum traced agent — direct MCP HTTP calls + `genai-otel-instrument` | none / vanilla |
+| `02_smolagents_tool_agent.py` *(coming soon)* | `ToolCallingAgent` consuming MCP tools, using the dataset's prompt template | smolagents |
+| `03_langgraph_react.py` *(coming soon)* | `create_react_agent` with `langchain-mcp-adapters` for multi-server routing | LangGraph |
+| `04_eval_run.py` *(coming soon)* | One-command eval runner that submits to the SmolTrace leaderboard | smoltrace |
+
+The pattern across all of them: **one line for instrumentation, MCP URL from env var, dataset id from env var.** No magic — everything is composable.
 
 ---
 
 ## Documentation
 
-- [Architecture](./docs/architecture.md) — how the triplet composes.
+- [Architecture](./docs/architecture.md) — how the triplet × 3 surfaces composes.
 - [Observability 101](./docs/observability-101.md) — traces and OTel for newcomers.
 - [PII and safety](./docs/pii-and-safety.md) — defaults, opt-outs, what redaction covers.
 - [MCP spec mapping](./docs/swiggy-mapping.md) — divergence tracker for real provider specs.
 - [Production-grade companion](./docs/enterprise.md) — for regulated / on-prem deployments.
+
+---
+
+## Why this stack exists
+
+Public MCP programs (like [Swiggy's MCP Builders Club](https://mcp.swiggy.com/builders/)) gate prod API access behind a review process. Builders are stuck on `localhost` until they're approved, with nothing realistic to develop or evaluate against. This stack closes that gap:
+
+- The **MCP servers** give you a production-shaped surface to call right now.
+- The **eval datasets** let you measure how good your agent is at calling them.
+- The **`genai-otel-instrument`** wiring lets you see exactly what your agent did and what it cost.
+- The **leaderboard** lets you compare yourself to other builders on the same tasks.
+
+When you finally get prod keys from a real provider, you change one env var and your agent is unchanged.
 
 ---
 
@@ -95,6 +141,8 @@ Apache 2.0. See [LICENSE](./LICENSE).
 ## Contributing
 
 PRs welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md). No CLA.
+
+To update an MCP server or eval dataset, `hf clone` the relevant Hub repo, change, push — those are the canonical homes for those artifacts. This GitHub repo is for docs, examples, and the leaderboard workflow.
 
 ## Powered by
 
