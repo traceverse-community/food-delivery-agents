@@ -1,0 +1,77 @@
+name: Leaderboard submission
+
+on:
+  pull_request:
+    paths:
+      - "examples/community/**"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install -r examples/requirements.txt
+          pip install smoltrace
+
+      - name: Start mock MCP server
+        run: |
+          cd mock-mcp
+          pip install -r requirements.txt
+          python app.py &
+          echo "MCP_PID=$!" >> "$GITHUB_ENV"
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+            curl -sf http://localhost:7860 > /dev/null && break
+            sleep 1
+          done
+
+      - name: Detect submitted agent
+        id: detect
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          CHANGED=$(git diff --name-only "origin/${BASE_REF}..." | grep "^examples/community/" | head -1 || true)
+          if [ -z "$CHANGED" ]; then
+            echo "No agent change detected; skipping eval."
+            echo "agent_path=" >> "$GITHUB_OUTPUT"
+          else
+            echo "agent_path=$CHANGED" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run evaluation
+        if: steps.detect.outputs.agent_path != ''
+        env:
+          AGENT_PATH: ${{ steps.detect.outputs.agent_path }}
+        run: |
+          python -m smoltrace eval \
+            --agent "$AGENT_PATH" \
+            --dataset traceverse-community/food-delivery-evals \
+            --output ./eval-result.json
+
+      - name: Render comment body
+        if: steps.detect.outputs.agent_path != ''
+        run: python .github/scripts/render_comment.py eval-result.json comment-body.md
+
+      - name: Comment leaderboard rank on PR
+        if: steps.detect.outputs.agent_path != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR_NUMBER" --body-file comment-body.md
+
+      - name: Stop mock MCP server
+        if: always()
+        run: |
+          if [ -n "${MCP_PID:-}" ]; then kill "$MCP_PID" || true; fi

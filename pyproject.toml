@@ -1,0 +1,27 @@
+[project]
+name = "food-delivery-agents"
+version = "0.1.0"
+description = "Localhost-first toolkit for builders integrating with public production MCP servers."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+    { name = "TraceVerse Community" },
+]
+keywords = ["mcp", "agents", "observability", "evaluation", "opentelemetry", "smoltrace"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B"]
+ignore = ["E501"]
+
+[tool.black]
+line-length = 120
+target-version = ["py310"]
+
+[tool.isort]
+profile = "black"
+line_length = 120
